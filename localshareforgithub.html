@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitHub LocalDrop</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 500px; margin: 2rem auto; padding: 1rem; background: #f4f4f9; color: #333; }
+        .card { background: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+        input, textarea, button { width: 100%; padding: 10px; margin-top: 8px; box-sizing: border-box; border-radius: 5px; border: 1px solid #ccc; }
+        button { background: #2ea44f; color: white; border: none; font-weight: bold; cursor: pointer; }
+        button:hover { background: #2c974b; }
+        .hidden { display: none; }
+        .status { padding: 10px; border-radius: 5px; background: #ffeeba; color: #856404; font-weight: bold; text-align: center; margin-bottom: 1rem; }
+        .status.connected { background: #d4edda; color: #155724; }
+        .file-link { display: block; margin-top: 10px; padding: 10px; background: #e2e8f0; text-decoration: none; border-radius: 5px; color: #000; }
+    </style>
+</head>
+<body>
+
+    <h2>GitHub Drop 🚀</h2>
+    <div id="statusIndicator" class="status">Status: Disconnected</div>
+
+    <!-- PAIRING SECTION -->
+    <div id="setupSection" class="card">
+        <h3>1. Your Device ID</h3>
+        <p>Give this ID to another device, OR type their ID below.</p>
+        <input type="text" id="myId" readonly style="background: #e9ecef; font-weight: bold; text-align: center; font-size: 1.2em;">
+        
+        <hr style="margin: 20px 0; border: 0; border-top: 1px solid #eee;">
+        
+        <h3>2. Connect to a Device</h3>
+        <input type="text" id="targetId" placeholder="Enter target ID here...">
+        <button onclick="connectToPeer()">Connect</button>
+    </div>
+
+    <!-- APP SECTION -->
+    <div id="appSection" class="hidden">
+        <div class="card">
+            <h3>Shared Clipboard</h3>
+            <textarea id="sharedText" placeholder="Type or paste here to instantly sync..."></textarea>
+        </div>
+
+        <div class="card">
+            <h3>Share a File (Zero Data)</h3>
+            <input type="file" id="fileInput">
+            <div id="downloads"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize PeerJS (Connects to their free cloud server for handshakes only)
+        const peer = new Peer(); 
+        let connection;
+
+        const myIdInput = document.getElementById('myId');
+        const targetIdInput = document.getElementById('targetId');
+        const statusIndicator = document.getElementById('statusIndicator');
+        const setupSection = document.getElementById('setupSection');
+        const appSection = document.getElementById('appSection');
+        const sharedText = document.getElementById('sharedText');
+        const fileInput = document.getElementById('fileInput');
+        const downloads = document.getElementById('downloads');
+
+        // When the PeerJS server assigns us an ID
+        peer.on('open', (id) => {
+            // Shorten the ID to the first 6 characters to make it easy to type
+            const shortId = id.substring(0, 6).toUpperCase();
+            myIdInput.value = shortId;
+            
+            // Re-register with the shorter ID
+            peer.destroy();
+            const newPeer = new Peer(shortId);
+            
+            newPeer.on('open', (newId) => {
+                myIdInput.value = newId;
+                
+                // Listen for incoming connections
+                newPeer.on('connection', (conn) => {
+                    connection = conn;
+                    setupConnectionEvents();
+                });
+            });
+        });
+
+        // Function to initiate connection
+        function connectToPeer() {
+            const targetId = targetIdInput.value.trim().toUpperCase();
+            if (!targetId) return alert("Enter an ID first.");
+            
+            // The PeerJS object might be named 'newPeer' now, let's just use the global peer instance logic
+            // To keep it simple, we recreate the global peer as the short one.
+            const currentPeer = peer.id ? peer : new Peer(myIdInput.value);
+            
+            connection = currentPeer.connect(targetId);
+            setupConnectionEvents();
+        }
+
+        // Handle the active connection
+        function setupConnectionEvents() {
+            connection.on('open', () => {
+                statusIndicator.textContent = "Status: Connected locally! 🟢";
+                statusIndicator.classList.add("connected");
+                setupSection.classList.add("hidden");
+                appSection.classList.remove("hidden");
+            });
+
+            connection.on('data', (data) => {
+                if (data.type === 'text') {
+                    sharedText.value = data.payload;
+                } else if (data.type === 'file') {
+                    receiveFile(data);
+                }
+            });
+        }
+
+        // --- APP LOGIC ---
+
+        // Sync text
+        sharedText.addEventListener('input', () => {
+            if (connection && connection.open) {
+                connection.send({ type: 'text', payload: sharedText.value });
+            }
+        });
+
+        // Send file
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (connection && connection.open) {
+                // PeerJS handles raw File/Blob objects natively!
+                connection.send({
+                    type: 'file',
+                    name: file.name,
+                    payload: file 
+                });
+                alert('File sent successfully over Wi-Fi!');
+                fileInput.value = '';
+            }
+        });
+
+        // Receive file UI
+        function receiveFile(data) {
+            // Create a downloadable URL from the received Blob
+            const blob = new Blob([data.payload]);
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = data.name;
+            a.textContent = `⬇️ Download: ${data.name}`;
+            a.className = 'file-link';
+            downloads.prepend(a);
+        }
+    </script>
+</body>
+</html>
